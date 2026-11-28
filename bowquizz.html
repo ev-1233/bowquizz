@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap');
+
+  body { 
+    font-family: 'Montserrat', sans-serif; 
+    color: #333; 
+    line-height: 1.6; 
+    margin: 0; 
+    padding: 10px; 
+  }
+  .quiz-container { 
+    background: #f9f9f9; 
+    border: 1px solid #ddd; 
+    border-radius: 8px; 
+    padding: 20px; 
+    max-width: 600px; 
+    margin: auto; 
+  }
+  h3 { 
+    font-family: 'Trebuchet MS', sans-serif;
+    margin-top: 0; 
+    color: #D42515; 
+  }
+  .question { margin-bottom: 15px; }
+  label { display: block; margin-bottom: 5px; font-weight: bold; }
+  select, button { 
+    font-family: 'Montserrat', sans-serif;
+    width: 100%; 
+    padding: 10px; 
+    margin-bottom: 15px; 
+    border: 1px solid #ccc; 
+    border-radius: 4px; 
+    font-size: 16px; 
+  }
+  button { 
+    background-color: #D42515; 
+    color: white; 
+    border: none; 
+    cursor: pointer; 
+    font-weight: bold; 
+  }
+  button:hover { background-color: #a81c10; }
+  button:disabled { background-color: #999; cursor: not-allowed; }
+  .result-area { 
+    display: none; 
+    background: #fff5f4; 
+    border: 1px solid #fad2ce; 
+    padding: 15px; 
+    border-radius: 8px; 
+    margin-top: 20px; 
+  }
+  .records-source { font-size: 12px; color: #666; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+  th { background-color: #D42515; color: white; }
+  .loader { font-size: 14px; color: #666; font-style: italic; margin-bottom: 15px; display: none; align-items: center; }
+  
+  .status-dot {
+    height: 10px;
+    width: 10px;
+    border-radius: 50%;
+    display: inline-block;
+    margin-right: 8px;
+  }
+  .dot-green { background-color: #28a745; }
+  .dot-red { background-color: #dc3545; }
+  .dot-blue { background-color: #007bff; }
+</style>
+</head>
+<body>
+
+<div class="quiz-container">
+  <h3>Find Your Style & Beat the Record</h3>
+  
+  <div id="quiz">
+    <div class="question">
+      <label>1. What is your age group?</label>
+      <select id="q-age">
+        <option value="">-- Select --</option>
+        <option value="C">Cub (Under 13)</option>
+        <option value="J">Junior (13 - 16)</option>
+        <option value="A">Adult (17 - 54)</option>
+        <option value="V">Veteran (55+)</option>
+      </select>
+    </div>
+
+    <div class="question">
+      <label>2. What is your gender category?</label>
+      <select id="q-gender">
+        <option value="">-- Select --</option>
+        <option value="M">Male</option>
+        <option value="F">Female</option>
+      </select>
+    </div>
+
+    <div class="question">
+      <label>3. What type of bow do you shoot?</label>
+      <select id="q-bow">
+        <option value="">-- Select --</option>
+        <option value="longbow">Longbow (Wood arrows, single curve)</option>
+        <option value="historic">Historic Bow (Pre-1900 design)</option>
+        <option value="compound">Compound</option>
+        <option value="recurve">Recurve</option>
+      </select>
+    </div>
+
+    <div class="question" id="q-sight-container" style="display:none;">
+      <label>4. Do you use a sight or marks for aiming?</label>
+      <select id="q-sight">
+        <option value="">-- Select --</option>
+        <option value="yes">Yes</option>
+        <option value="fixed">Yes, but only fixed pins (Bowhunter style)</option>
+        <option value="no">No</option>
+      </select>
+    </div>
+
+    <div class="question" id="q-release-container" style="display:none;">
+      <label>5. Do you use a mechanical release aid?</label>
+      <select id="q-release">
+        <option value="">-- Select --</option>
+        <option value="yes">Yes</option>
+        <option value="no">No (Fingers/Tab/Glove)</option>
+      </select>
+    </div>
+
+    <div id="loader" class="loader"><span class="status-dot dot-blue" id="status-indicator"></span><span id="status-text">Fetching records for your exact division...</span></div>
+    
+    <button id="calc-btn" onclick="calculateStyle()">Show My Division Records</button>
+  </div>
+
+  <div id="result" class="result-area">
+    <h4 id="style-name"></h4>
+    <p><strong>Live Club Records:</strong></p>
+    <div id="table-container" style="overflow-x:auto;"></div>
+    <p><strong>Live Welsh Records:</strong></p>
+    <div id="welsh-table-container" style="overflow-x:auto;"></div>
+    <p class="records-source">Source: <a href="https://www.fieldarchery.wales/import-121-1" target="_blank" rel="noopener noreferrer">Welsh Field Archery Association</a>.</p>
+    <button onclick="resetQuiz()" style="margin-top:15px; background-color:#666;">Start Over</button>
+  </div>
+</div>
+
+<script>
+  const SHEET_ID = '10n81ucZ9UFiK9zWD0lbNl2I2LQFC827S_7iVGmSUxkg';
+  const WFAA_API_URL = ''; // Set to https://bowquizz-wfaa-records.<account>.workers.dev/api/records after deployment.
+
+  document.getElementById('q-bow').addEventListener('change', function() {
+    var bow = this.value;
+    if(bow === 'compound' || bow === 'recurve') {
+      document.getElementById('q-sight-container').style.display = 'block';
+      document.getElementById('q-release-container').style.display = 'block';
+    } else {
+      document.getElementById('q-sight-container').style.display = 'none';
+      document.getElementById('q-release-container').style.display = 'none';
+    }
+  });
+
+  async function calculateStyle() {
+    var age = document.getElementById('q-age').value;
+    var gender = document.getElementById('q-gender').value;
+    var bow = document.getElementById('q-bow').value;
+    var sight = document.getElementById('q-sight').value;
+    var release = document.getElementById('q-release').value;
+    
+    if(!age || !gender || !bow) { alert("Please answer the age, gender, and bow questions."); return; }
+
+    var userCategory = "Unknown";
+    var bowSuffix = "";
+    
+    if (bow === 'longbow') { 
+        userCategory = "Longbow"; bowSuffix = "LB";
+    } else if (bow === 'historic') { 
+        userCategory = "Historic Bow"; bowSuffix = "HB";
+    } else if (bow === 'compound' || bow === 'recurve') {
+        if (!sight || !release) { alert("Please answer the sight and release questions."); return; }
+        if (sight === 'yes') {
+            userCategory = (release === 'yes') ? "Freestyle Unlimited" : "Freestyle Limited";
+            bowSuffix = (release === 'yes') ? "FU" : "FS";
+        } else if (sight === 'fixed') {
+            userCategory = (release === 'yes') ? "Bowhunter Unlimited" : "Bowhunter Limited";
+            bowSuffix = (release === 'yes') ? "BU" : "BL";
+        } else if (sight === 'no') {
+            userCategory = "Barebow";
+            bowSuffix = "BB";
+        }
+    }
+
+    // Build the specific IFAA-style code (e.g. "JMFU")
+    var exactCode = age + gender + bowSuffix;
+
+    document.getElementById('style-name').innerText = "Your Division: " + exactCode + " (" + userCategory + ")";
+    
+    const btn = document.getElementById('calc-btn');
+    const loader = document.getElementById('loader');
+    btn.disabled = true;
+    loader.style.display = 'flex';
+    document.getElementById('status-indicator').className = "status-dot dot-blue";
+    document.getElementById('status-text').innerText = `Fetching ${exactCode} records from spreadsheet...`;
+
+    try {
+      const sheetUrl = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(userCategory)}`;
+      const response = await fetch(sheetUrl);
+      const text = await response.text();
+      
+      if (text.includes("INVALID_QUERY") || text.includes("error")) {
+          throw new Error("Could not find a tab named '" + userCategory + "' in the spreadsheet.");
+      }
+
+      const jsonString = text.match(/google\.visualization\.Query\.setResponse\(([\s\S\w]+)\);/)[1];
+      const data = JSON.parse(jsonString);
+      
+      let sheetColumns = [];
+      let startRow = 0;
+      
+      if (data.table.cols.some(c => c.label)) {
+        sheetColumns = data.table.cols.map((c, i) => c.label ? c.label : `Col ${i+1}`);
+      } else {
+        let headerRow = data.table.rows[0];
+        sheetColumns = headerRow.c.map((cell, i) => (cell && cell.v) ? String(cell.v) : `Col ${i+1}`);
+        startRow = 1;
+      }
+
+      let allRecords = [];
+      for (let i = startRow; i < data.table.rows.length; i++) {
+        let row = data.table.rows[i];
+        let record = {};
+        sheetColumns.forEach((colName, index) => {
+          let cell = (row.c && row.c[index]) ? row.c[index] : null;
+          let val = "";
+          if (cell != null && cell.v != null) { val = cell.v; }
+          record[colName] = String(val).trim();
+        });
+        allRecords.push(record);
+      }
+
+      // Filter exactly down to the row matching the specific division code
+      let matchingRecords = allRecords.filter(row => {
+         let rowStyle = "";
+         // Find whatever the "Style" column is named, accounting for possible trailing spaces
+         let styleColName = sheetColumns.find(c => c.trim().toLowerCase() === "style");
+         if (styleColName && row[styleColName]) {
+             rowStyle = row[styleColName].trim().toUpperCase();
+         }
+         return rowStyle === exactCode;
+      });
+
+      var html = "";
+      // Also ensure the matching row actually has at least one record in the other columns
+      let hasData = false;
+      if (matchingRecords.length > 0) {
+          sheetColumns.forEach(col => {
+             if (col.trim().toLowerCase() !== "style" && matchingRecords[0][col] !== "") {
+                 hasData = true;
+             }
+          });
+      }
+
+      if(!hasData) {
+         html = "<p>No active records currently listed for <strong>" + exactCode + "</strong> yet. You could be the first!</p>";
+      } else {
+         html = "<table><tr>";
+         sheetColumns.forEach(col => { html += "<th>" + col + "</th>"; });
+         html += "</tr>";
+         
+         matchingRecords.forEach(row => {
+           html += "<tr>";
+           sheetColumns.forEach(col => {
+             let cellVal = row[col];
+             cellVal = cellVal.replace(/\n/g, "<br>");
+             html += "<td>" + cellVal + "</td>";
+           });
+           html += "</tr>";
+         });
+         html += "</table>";
+      }
+      
+      document.getElementById('table-container').innerHTML = html;
+      document.getElementById('quiz').style.display = 'none';
+      document.getElementById('result').style.display = 'block';
+
+      const welshContainer = document.getElementById('welsh-table-container');
+      if (!WFAA_API_URL) {
+        welshContainer.textContent = 'Deploy the Cloudflare Worker and set WFAA_API_URL to display matching Welsh records.';
+      } else {
+        welshContainer.textContent = 'Loading Welsh records...';
+        try {
+          const welshResponse = await fetch(WFAA_API_URL);
+          const welshData = await welshResponse.json();
+          if (!welshResponse.ok) {
+            throw new Error(welshData.error || `Welsh records request failed (${welshResponse.status}).`);
+          }
+          if (!Array.isArray(welshData.columns) || !Array.isArray(welshData.records)) {
+            throw new Error('The Welsh records service returned an invalid response.');
+          }
+
+          const styleColumn = welshData.columns.find(column => column.trim().toLowerCase() === 'shoot style');
+          if (!styleColumn) {
+            throw new Error('The Welsh records response is missing its Shoot Style column.');
+          }
+
+          const welshStyleCode = getWelshStyleCode(exactCode, bow);
+          const matchingWelshRecords = welshData.records.filter(record =>
+            String(record[styleColumn] || '').trim().toUpperCase() === welshStyleCode
+          );
+          renderWelshRecords(welshContainer, welshData.columns, matchingWelshRecords, welshStyleCode);
+        } catch (welshError) {
+          console.error('Could not load Welsh records:', welshError);
+          welshContainer.textContent = 'Welsh records could not be loaded: ' + welshError.message;
+        }
+      }
+
+    } catch (error) {
+      console.error(error);
+      document.getElementById('status-indicator').className = "status-dot dot-red";
+      document.getElementById('status-text').innerText = "Error: " + error.message;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function getWelshStyleCode(exactCode, bow) {
+    // WFAA adds a bow suffix for compound/recurve classes and uses FSR for recurve freestyle.
+    if (exactCode.endsWith('BB') || exactCode.endsWith('FS')) {
+      return exactCode + (bow === 'compound' ? 'C' : 'R');
+    }
+    if (exactCode.endsWith('FU') && bow === 'recurve') {
+      return exactCode.slice(0, -2) + 'FSR';
+    }
+    return exactCode;
+  }
+
+  function renderWelshRecords(container, columns, records, styleCode) {
+    container.textContent = '';
+    if (records.length === 0) {
+      container.textContent = 'No Welsh records currently listed for ' + styleCode + '.';
+      return;
+    }
+
+    const table = document.createElement('table');
+    const head = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    columns.forEach(column => {
+      const header = document.createElement('th');
+      header.textContent = column;
+      headerRow.appendChild(header);
+    });
+    head.appendChild(headerRow);
+    table.appendChild(head);
+
+    const body = document.createElement('tbody');
+    records.forEach(record => {
+      const row = document.createElement('tr');
+      columns.forEach(column => {
+        const cell = document.createElement('td');
+        cell.textContent = record[column] == null ? '' : String(record[column]);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    container.appendChild(table);
+  }
+
+  function resetQuiz() {
+    document.getElementById('q-age').value = "";
+    document.getElementById('q-gender').value = "";
+    document.getElementById('q-bow').value = "";
+    document.getElementById('q-sight').value = "";
+    document.getElementById('q-release').value = "";
+    document.getElementById('q-sight-container').style.display = 'none';
+    document.getElementById('q-release-container').style.display = 'none';
+    document.getElementById('loader').style.display = 'none';
+    document.getElementById('quiz').style.display = 'block';
+    document.getElementById('result').style.display = 'none';
+  }
+</script>
+
+</body>
+</html>
