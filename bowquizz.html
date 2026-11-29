@@ -1,3 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 Evan McKeown
+SPDX-License-Identifier: Apache-2.0
+-->
 <!DOCTYPE html>
 <html>
 <head>
@@ -52,7 +56,6 @@
     border-radius: 8px; 
     margin-top: 20px; 
   }
-  .records-source { font-size: 12px; color: #666; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
   th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
   th { background-color: #D42515; color: white; }
@@ -68,6 +71,13 @@
   .dot-green { background-color: #28a745; }
   .dot-red { background-color: #dc3545; }
   .dot-blue { background-color: #007bff; }
+
+  .widget-footer {
+    margin-top: 15px;
+    text-align: center;
+    font-size: 5px;
+    color: #777;
+  }
 </style>
 </head>
 <body>
@@ -135,16 +145,14 @@
     <h4 id="style-name"></h4>
     <p><strong>Live Club Records:</strong></p>
     <div id="table-container" style="overflow-x:auto;"></div>
-    <p><strong>Live Welsh Records:</strong></p>
-    <div id="welsh-table-container" style="overflow-x:auto;"></div>
-    <p class="records-source">Source: <a href="https://www.fieldarchery.wales/import-121-1" target="_blank" rel="noopener noreferrer">Welsh Field Archery Association</a>.</p>
     <button onclick="resetQuiz()" style="margin-top:15px; background-color:#666;">Start Over</button>
   </div>
+
+  <div class="widget-footer">© Evan McKeown 2026 Apache 2.0</div>
 </div>
 
 <script>
   const SHEET_ID = '10n81ucZ9UFiK9zWD0lbNl2I2LQFC827S_7iVGmSUxkg';
-  const WFAA_API_URL = ''; // Set to https://bowquizz-wfaa-records.<account>.workers.dev/api/records after deployment.
 
   document.getElementById('q-bow').addEventListener('change', function() {
     var bow = this.value;
@@ -211,26 +219,36 @@
       const jsonString = text.match(/google\.visualization\.Query\.setResponse\(([\s\S\w]+)\);/)[1];
       const data = JSON.parse(jsonString);
       
-      let sheetColumns = [];
+      let validCols = [];
       let startRow = 0;
-      
-      if (data.table.cols.some(c => c.label)) {
-        sheetColumns = data.table.cols.map((c, i) => c.label ? c.label : `Col ${i+1}`);
+
+      if (data.table.cols.some(c => c.label && c.label.trim() !== "")) {
+        data.table.cols.forEach((c, i) => {
+          if (c.label && c.label.trim() !== "") {
+            validCols.push({ name: c.label.trim(), index: i });
+          }
+        });
       } else {
         let headerRow = data.table.rows[0];
-        sheetColumns = headerRow.c.map((cell, i) => (cell && cell.v) ? String(cell.v) : `Col ${i+1}`);
+        headerRow.c.forEach((cell, i) => {
+          if (cell && cell.v && String(cell.v).trim() !== "") {
+            validCols.push({ name: String(cell.v).trim(), index: i });
+          }
+        });
         startRow = 1;
       }
+
+      let sheetColumns = validCols.map(c => c.name);
 
       let allRecords = [];
       for (let i = startRow; i < data.table.rows.length; i++) {
         let row = data.table.rows[i];
         let record = {};
-        sheetColumns.forEach((colName, index) => {
-          let cell = (row.c && row.c[index]) ? row.c[index] : null;
+        validCols.forEach(col => {
+          let cell = (row.c && row.c[col.index]) ? row.c[col.index] : null;
           let val = "";
           if (cell != null && cell.v != null) { val = cell.v; }
-          record[colName] = String(val).trim();
+          record[col.name] = String(val).trim();
         });
         allRecords.push(record);
       }
@@ -280,37 +298,6 @@
       document.getElementById('quiz').style.display = 'none';
       document.getElementById('result').style.display = 'block';
 
-      const welshContainer = document.getElementById('welsh-table-container');
-      if (!WFAA_API_URL) {
-        welshContainer.textContent = 'Deploy the Cloudflare Worker and set WFAA_API_URL to display matching Welsh records.';
-      } else {
-        welshContainer.textContent = 'Loading Welsh records...';
-        try {
-          const welshResponse = await fetch(WFAA_API_URL);
-          const welshData = await welshResponse.json();
-          if (!welshResponse.ok) {
-            throw new Error(welshData.error || `Welsh records request failed (${welshResponse.status}).`);
-          }
-          if (!Array.isArray(welshData.columns) || !Array.isArray(welshData.records)) {
-            throw new Error('The Welsh records service returned an invalid response.');
-          }
-
-          const styleColumn = welshData.columns.find(column => column.trim().toLowerCase() === 'shoot style');
-          if (!styleColumn) {
-            throw new Error('The Welsh records response is missing its Shoot Style column.');
-          }
-
-          const welshStyleCode = getWelshStyleCode(exactCode, bow);
-          const matchingWelshRecords = welshData.records.filter(record =>
-            String(record[styleColumn] || '').trim().toUpperCase() === welshStyleCode
-          );
-          renderWelshRecords(welshContainer, welshData.columns, matchingWelshRecords, welshStyleCode);
-        } catch (welshError) {
-          console.error('Could not load Welsh records:', welshError);
-          welshContainer.textContent = 'Welsh records could not be loaded: ' + welshError.message;
-        }
-      }
-
     } catch (error) {
       console.error(error);
       document.getElementById('status-indicator').className = "status-dot dot-red";
@@ -318,49 +305,6 @@
     } finally {
       btn.disabled = false;
     }
-  }
-
-  function getWelshStyleCode(exactCode, bow) {
-    // WFAA adds a bow suffix for compound/recurve classes and uses FSR for recurve freestyle.
-    if (exactCode.endsWith('BB') || exactCode.endsWith('FS')) {
-      return exactCode + (bow === 'compound' ? 'C' : 'R');
-    }
-    if (exactCode.endsWith('FU') && bow === 'recurve') {
-      return exactCode.slice(0, -2) + 'FSR';
-    }
-    return exactCode;
-  }
-
-  function renderWelshRecords(container, columns, records, styleCode) {
-    container.textContent = '';
-    if (records.length === 0) {
-      container.textContent = 'No Welsh records currently listed for ' + styleCode + '.';
-      return;
-    }
-
-    const table = document.createElement('table');
-    const head = document.createElement('thead');
-    const headerRow = document.createElement('tr');
-    columns.forEach(column => {
-      const header = document.createElement('th');
-      header.textContent = column;
-      headerRow.appendChild(header);
-    });
-    head.appendChild(headerRow);
-    table.appendChild(head);
-
-    const body = document.createElement('tbody');
-    records.forEach(record => {
-      const row = document.createElement('tr');
-      columns.forEach(column => {
-        const cell = document.createElement('td');
-        cell.textContent = record[column] == null ? '' : String(record[column]);
-        row.appendChild(cell);
-      });
-      body.appendChild(row);
-    });
-    table.appendChild(body);
-    container.appendChild(table);
   }
 
   function resetQuiz() {
